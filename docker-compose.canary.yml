@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://lab:lab@db:5432/lab
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api-v1:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://lab:lab@db:5432/lab
+      APP_VERSION: v1
+      ENABLE_PREVIEW: "false"
+      DB_EXPAND_CONTRACT_COMPAT: "false"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api-v2:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://lab:lab@db:5432/lab
+      APP_VERSION: v2
+      ENABLE_PREVIEW: "true"
+      DB_EXPAND_CONTRACT_COMPAT: "false"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/active.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api-v1
+      - api-v2
